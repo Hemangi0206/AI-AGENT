@@ -1,18 +1,27 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Bookmark,
+  CalendarDays,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Clock,
+  Clock3,
   ExternalLink,
+  Heart,
   Loader2,
   MapPin,
+  Moon,
   Radar,
+  RotateCcw,
   Search,
+  Share2,
   Sparkles,
+  Sun,
   Tag,
+  Trophy,
+  X,
 } from 'lucide-react';
 import {
   CATEGORIES,
@@ -28,79 +37,107 @@ import type {
 } from '@/lib/types';
 
 const STEPS: Array<{ id: RadarStep; label: string }> = [
-  { id: 'understanding', label: 'Understanding you' },
-  { id: 'searching', label: 'Searching trusted sites' },
-  { id: 'reading', label: 'Reading pages' },
+  { id: 'understanding', label: 'Understanding' },
+  { id: 'searching', label: 'Searching' },
+  { id: 'reading', label: 'Reading' },
   { id: 'matching', label: 'Matching' },
-  { id: 'done', label: 'Done' },
+  { id: 'done', label: 'Complete' },
 ];
 
 const EXAMPLES = [
   {
-    label: 'Paid AI/ML internship, 3rd year B.Tech',
+    label: 'AI/ML internship',
     lookingFor: 'Paid AI/ML or Data Science internship, remote or Bangalore, with stipend',
     profile:
       '3rd year B.Tech CSE student in Pune. Skills: Python, PyTorch, scikit-learn, SQL, FastAPI. Interested in NLP and applied ML.',
     categories: ['Internships'] as OpportunityCategory[],
   },
   {
-    label: 'Hackathons for beginners in web dev',
+    label: 'Beginner hackathon',
     lookingFor: 'Beginner-friendly online or hybrid hackathons in web development',
     profile:
-      '2nd year B.Tech IT student in Delhi. Skills: React, Next.js, TypeScript, Tailwind CSS, Node.js. Looking to build projects and win prizes.',
+      '2nd year B.Tech IT student in Delhi. Skills: React, Next.js, TypeScript, Tailwind CSS, Node.js.',
     categories: ['Hackathons'] as OpportunityCategory[],
   },
   {
-    label: 'Scholarships for engineering students',
+    label: 'Engineering scholarship',
     lookingFor: 'Merit or need-based scholarships and fellowships for engineering students',
     profile:
-      '2nd year B.E. Computer Engineering student in Mumbai, 8.9 CGPA, active in open-source and coding clubs.',
+      '2nd year B.E. Computer Engineering student in Mumbai, 8.9 CGPA, active in open-source.',
     categories: ['Scholarships', 'Fellowships'] as OpportunityCategory[],
   },
 ];
 
-const TYPE_BADGE_COLORS: Record<OpportunityType, string> = {
-  Internship: 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300',
-  Hackathon: 'bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-300',
-  Competition: 'bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-300',
-  Scholarship: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300',
-  Fellowship: 'bg-teal-100 text-teal-800 dark:bg-teal-900/40 dark:text-teal-300',
-  'Open Source': 'bg-pink-100 text-pink-800 dark:bg-pink-900/40 dark:text-pink-300',
+const TYPE_STYLES: Record<OpportunityType, string> = {
+  Internship: 'bg-blue-50 text-blue-700 ring-blue-100 dark:bg-blue-500/10 dark:text-blue-300 dark:ring-blue-500/20',
+  Hackathon: 'bg-violet-50 text-violet-700 ring-violet-100 dark:bg-violet-500/10 dark:text-violet-300 dark:ring-violet-500/20',
+  Competition: 'bg-amber-50 text-amber-700 ring-amber-100 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/20',
+  Scholarship: 'bg-emerald-50 text-emerald-700 ring-emerald-100 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/20',
+  Fellowship: 'bg-teal-50 text-teal-700 ring-teal-100 dark:bg-teal-500/10 dark:text-teal-300 dark:ring-teal-500/20',
+  'Open Source': 'bg-pink-50 text-pink-700 ring-pink-100 dark:bg-pink-500/10 dark:text-pink-300 dark:ring-pink-500/20',
+};
+
+type SearchHistoryItem = {
+  lookingFor: string;
+  profile: string;
+  categories: OpportunityCategory[];
 };
 
 function isWithin7Days(deadlineIso: string | null): boolean {
   if (!deadlineIso) return false;
   const now = new Date();
   now.setHours(0, 0, 0, 0);
-  const target = new Date(deadlineIso);
-  const diffDays = (target.getTime() - now.getTime()) / (1000 * 60 * 60 * 24);
+  const target = new Date(`${deadlineIso}T00:00:00`);
+  const diffDays = Math.ceil((target.getTime() - now.getTime()) / 86400000);
   return diffDays >= 0 && diffDays <= 7;
+}
+
+function opportunityKey(opp: Opportunity) {
+  return `${opp.title}-${opp.organization}-${opp.link}`;
 }
 
 export default function HomePage() {
   const [lookingFor, setLookingFor] = useState('');
   const [profile, setProfile] = useState('');
   const [selectedCategories, setSelectedCategories] = useState<OpportunityCategory[]>([]);
-
   const [isSearching, setIsSearching] = useState(false);
   const [currentStep, setCurrentStep] = useState<RadarStep | null>(null);
   const [completedSteps, setCompletedSteps] = useState<Set<RadarStep>>(new Set());
   const [keywords, setKeywords] = useState<string[]>([]);
   const [readingPages, setReadingPages] = useState<Array<{ url: string; label: string }>>([]);
-
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
   const [hasSearched, setHasSearched] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
   const [sources, setSources] = useState<SourceStatus[]>(() =>
     TRUSTED_SOURCES.map((s) => ({ ...s, status: 'unused', opportunitiesCount: 0 }))
   );
   const [sourcesOpen, setSourcesOpen] = useState(false);
-
-  // Filters
   const [filterType, setFilterType] = useState<OpportunityType | 'All'>('All');
   const [closingSoonOnly, setClosingSoonOnly] = useState(false);
   const [sortBy, setSortBy] = useState<'fit' | 'deadline'>('fit');
+  const [query, setQuery] = useState('');
+  const [savedKeys, setSavedKeys] = useState<string[]>([]);
+  const [showSavedOnly, setShowSavedOnly] = useState(false);
+  const [darkMode, setDarkMode] = useState(false);
+  const [searchHistory, setSearchHistory] = useState<SearchHistoryItem[]>([]);
+
+  useEffect(() => {
+    try {
+      setSavedKeys(JSON.parse(localStorage.getItem('radar-saved') || '[]'));
+      setSearchHistory(JSON.parse(localStorage.getItem('radar-history') || '[]'));
+      const storedTheme = localStorage.getItem('radar-theme');
+      const shouldDark =
+        storedTheme === 'dark' ||
+        (!storedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      setDarkMode(shouldDark);
+    } catch {
+      // Storage is optional and may be blocked by browser privacy settings.
+    }
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkMode);
+  }, [darkMode]);
 
   const toggleCategory = (cat: OpportunityCategory) => {
     setSelectedCategories((prev) =>
@@ -114,10 +151,48 @@ export default function HomePage() {
     setSelectedCategories(ex.categories);
   };
 
+  const clearSearch = () => {
+    setLookingFor('');
+    setProfile('');
+    setSelectedCategories([]);
+    setErrorMessage(null);
+  };
+
+  const toggleTheme = () => {
+    setDarkMode((prev) => {
+      const next = !prev;
+      localStorage.setItem('radar-theme', next ? 'dark' : 'light');
+      return next;
+    });
+  };
+
+  const toggleSaved = (opp: Opportunity) => {
+    const key = opportunityKey(opp);
+    setSavedKeys((prev) => {
+      const next = prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key];
+      localStorage.setItem('radar-saved', JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const shareOpportunity = async (opp: Opportunity) => {
+    const shareData = {
+      title: opp.title,
+      text: `${opp.title} at ${opp.organization}${opp.deadline_text ? ` - Deadline: ${opp.deadline_text}` : ''}`,
+      url: opp.link,
+    };
+    try {
+      if (navigator.share) await navigator.share(shareData);
+      else await navigator.clipboard.writeText(`${shareData.text}\n${shareData.url}`);
+    } catch {
+      // A cancelled native share is not an application error.
+    }
+  };
+
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!lookingFor.trim() && !profile.trim()) {
-      setErrorMessage('Please describe what you are looking for or your profile.');
+      setErrorMessage('Please describe what you are looking for or add your profile.');
       return;
     }
 
@@ -131,21 +206,25 @@ export default function HomePage() {
     setCompletedSteps(new Set());
     setFilterType('All');
     setClosingSoonOnly(false);
+    setShowSavedOnly(false);
+    setQuery('');
+
+    const historyItem = { lookingFor, profile, categories: selectedCategories };
+    setSearchHistory((prev) => {
+      const next = [historyItem, ...prev.filter((item) =>
+        item.lookingFor !== lookingFor || item.profile !== profile
+      )].slice(0, 4);
+      localStorage.setItem('radar-history', JSON.stringify(next));
+      return next;
+    });
 
     try {
       const res = await fetch('/api/radar', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          lookingFor,
-          profile,
-          categories: selectedCategories,
-        }),
+        body: JSON.stringify({ lookingFor, profile, categories: selectedCategories }),
       });
-
-      if (!res.ok || !res.body) {
-        throw new Error("Couldn't reach the server. Please try again.");
-      }
+      if (!res.ok || !res.body) throw new Error("Couldn't reach the server. Please try again.");
 
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
@@ -154,7 +233,6 @@ export default function HomePage() {
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-
         buffer += decoder.decode(value, { stream: true });
         const parts = buffer.split('\n\n');
         buffer = parts.pop() || '';
@@ -162,20 +240,15 @@ export default function HomePage() {
         for (const part of parts) {
           const line = part.trim();
           if (!line.startsWith('data: ')) continue;
-          const jsonStr = line.slice(6);
           try {
-            const event = JSON.parse(jsonStr) as RadarSSEEvent;
+            const event = JSON.parse(line.slice(6)) as RadarSSEEvent;
             if (event.type === 'step') {
               setCurrentStep((prev) => {
-                if (prev && prev !== event.step) {
-                  setCompletedSteps((s) => new Set(s).add(prev));
-                }
+                if (prev && prev !== event.step) setCompletedSteps((s) => new Set(s).add(prev));
                 return event.step;
               });
               if (event.step === 'done') {
-                setCompletedSteps(
-                  new Set(['understanding', 'searching', 'reading', 'matching', 'done'])
-                );
+                setCompletedSteps(new Set(['understanding', 'searching', 'reading', 'matching', 'done']));
               }
             } else if (event.type === 'keywords') {
               setKeywords(event.keywords);
@@ -192,14 +265,12 @@ export default function HomePage() {
               setErrorMessage(event.message);
             }
           } catch {
-            // ignore malformed SSE chunk
+            // Ignore malformed SSE chunks.
           }
         }
       }
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : 'Something went wrong. Please try again.'
-      );
+      setErrorMessage(err instanceof Error ? err.message : 'Something went wrong. Please try again.');
     } finally {
       setIsSearching(false);
     }
@@ -207,17 +278,21 @@ export default function HomePage() {
 
   const filteredOpportunities = useMemo(() => {
     let list = [...opportunities];
-    if (filterType !== 'All') {
-      list = list.filter((o) => o.type === filterType);
-    }
-    if (closingSoonOnly) {
-      list = list.filter((o) => isWithin7Days(o.deadline_iso));
+    if (filterType !== 'All') list = list.filter((o) => o.type === filterType);
+    if (closingSoonOnly) list = list.filter((o) => isWithin7Days(o.deadline_iso));
+    if (showSavedOnly) list = list.filter((o) => savedKeys.includes(opportunityKey(o)));
+    if (query.trim()) {
+      const needle = query.toLowerCase();
+      list = list.filter((o) =>
+        [o.title, o.organization, o.location, o.eligibility, o.stipend_or_prize, o.source_name]
+          .join(' ')
+          .toLowerCase()
+          .includes(needle)
+      );
     }
     if (sortBy === 'deadline') {
       list.sort((a, b) => {
-        if (a.deadline_iso && b.deadline_iso) {
-          return a.deadline_iso.localeCompare(b.deadline_iso);
-        }
+        if (a.deadline_iso && b.deadline_iso) return a.deadline_iso.localeCompare(b.deadline_iso);
         if (a.deadline_iso) return -1;
         if (b.deadline_iso) return 1;
         return b.fit_score - a.fit_score;
@@ -226,74 +301,99 @@ export default function HomePage() {
       list.sort((a, b) => b.fit_score - a.fit_score);
     }
     return list;
-  }, [opportunities, filterType, closingSoonOnly, sortBy]);
+  }, [opportunities, filterType, closingSoonOnly, sortBy, query, showSavedOnly, savedKeys]);
+
+  const stats = useMemo(() => ({
+    highFit: opportunities.filter((o) => o.fit_score >= 8).length,
+    closing: opportunities.filter((o) => isWithin7Days(o.deadline_iso)).length,
+    paid: opportunities.filter((o) => Boolean(o.stipend_or_prize)).length,
+  }), [opportunities]);
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
-        {/* Hero */}
-        <header className="mb-8 text-center">
-          <div className="mb-3 inline-flex items-center gap-2 rounded-full bg-indigo-50 px-3.5 py-1.5 text-sm font-medium text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
-            <Radar className="h-4 w-4" />
-            <span>Live Web Opportunity Discovery</span>
-          </div>
-          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
-            Opportunity Radar
-          </h1>
-          <p className="mt-2 text-base text-slate-600 dark:text-slate-400">
-            Live opportunities from 20 trusted sources, matched to you
-          </p>
-        </header>
-
-        {/* Search Form */}
-        <form
-          onSubmit={handleSearch}
-          className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900"
-        >
-          <div className="grid gap-5 md:grid-cols-2">
+    <div className="min-h-screen text-slate-900 dark:text-slate-100">
+      <div className="page-glow" />
+      <header className="sticky top-0 z-30 border-b border-slate-200/70 bg-white/80 backdrop-blur-xl dark:border-slate-800/70 dark:bg-slate-950/80">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-lg shadow-indigo-600/20">
+              <Radar className="h-5 w-5" />
+            </div>
             <div>
-              <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
-                What are you looking for?
-              </label>
+              <p className="text-sm font-bold tracking-tight">Opportunity Radar</p>
+              <p className="hidden text-[11px] text-slate-500 sm:block dark:text-slate-400">Find what fits you</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={darkMode ? 'Use light theme' : 'Use dark theme'}
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition hover:border-indigo-200 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+          >
+            {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </button>
+        </div>
+      </header>
+
+      <main className="relative mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 lg:py-12">
+        <section className="mb-8 text-center">
+          <div className="mx-auto mb-4 inline-flex items-center gap-2 rounded-full border border-indigo-100 bg-indigo-50/80 px-3 py-1 text-xs font-semibold text-indigo-700 dark:border-indigo-500/20 dark:bg-indigo-500/10 dark:text-indigo-300">
+            <span className="relative flex h-2 w-2">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+            </span>
+            Live opportunity discovery
+          </div>
+          <h1 className="mx-auto max-w-3xl text-4xl font-bold tracking-tight sm:text-5xl">
+            Discover opportunities
+            <span className="gradient-text"> built for you.</span>
+          </h1>
+          <p className="mx-auto mt-4 max-w-2xl text-sm leading-6 text-slate-600 sm:text-base dark:text-slate-400">
+            Search trusted sources, understand your profile, and find the strongest matches in real time.
+          </p>
+        </section>
+
+        <form onSubmit={handleSearch} className="search-panel rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xl shadow-slate-200/40 sm:p-7 dark:border-slate-800 dark:bg-slate-900 dark:shadow-black/20">
+          <div className="grid gap-5 lg:grid-cols-[1fr_1fr]">
+            <div>
+              <div className="mb-2 flex items-center justify-between">
+                <label className="text-sm font-semibold">What are you looking for?</label>
+                <span className="text-[11px] text-slate-400">{lookingFor.length}/500</span>
+              </div>
               <textarea
-                rows={3}
+                rows={4}
+                maxLength={500}
                 value={lookingFor}
                 onChange={(e) => setLookingFor(e.target.value)}
-                placeholder="e.g. paid ML internship, remote, or AI hackathons"
-                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:focus:bg-slate-800"
+                placeholder="e.g. Paid ML internship in Bangalore..."
+                className="field-input"
               />
             </div>
             <div>
-              <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
-                About you
-              </label>
+              <div className="mb-2 flex items-center justify-between">
+                <label className="text-sm font-semibold">Tell us about yourself</label>
+                <span className="text-[11px] text-slate-400">{profile.length}/800</span>
+              </div>
               <textarea
-                rows={3}
+                rows={4}
+                maxLength={800}
                 value={profile}
                 onChange={(e) => setProfile(e.target.value)}
-                placeholder="Course, year, college/city, skills, interests..."
-                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:focus:bg-slate-800"
+                placeholder="Course, year, skills, location..."
+                className="field-input"
               />
             </div>
           </div>
 
-          {/* Category Chips */}
-          <div className="mt-4">
-            <span className="mb-2 block text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Categories (optional — leave empty for All)
-            </span>
+          <div className="mt-5">
+            <div className="mb-2.5 flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Opportunity type</span>
+              {selectedCategories.length > 0 && (
+                <button type="button" onClick={() => setSelectedCategories([])} className="text-xs font-semibold text-indigo-600 hover:text-indigo-700">
+                  Clear
+                </button>
+              )}
+            </div>
             <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => setSelectedCategories([])}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
-                  selectedCategories.length === 0
-                    ? 'bg-indigo-600 text-white'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
-                }`}
-              >
-                All
-              </button>
               {CATEGORIES.map((cat) => {
                 const active = selectedCategories.includes(cat);
                 return (
@@ -301,12 +401,9 @@ export default function HomePage() {
                     key={cat}
                     type="button"
                     onClick={() => toggleCategory(cat)}
-                    className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
-                      active
-                        ? 'bg-indigo-600 text-white'
-                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
-                    }`}
+                    className={`category-chip ${active ? 'category-chip-active' : ''}`}
                   >
+                    {active && <CheckCircle2 className="h-3.5 w-3.5" />}
                     {cat}
                   </button>
                 );
@@ -314,354 +411,233 @@ export default function HomePage() {
             </div>
           </div>
 
-          {/* Example Buttons & Submit */}
-          <div className="mt-5 flex flex-col justify-between gap-4 border-t border-slate-100 pt-4 sm:flex-row sm:items-center dark:border-slate-800">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs text-slate-500 dark:text-slate-400">
-                Try:
-              </span>
+          {searchHistory.length > 0 && (
+            <div className="mt-5 border-t border-slate-100 pt-4 dark:border-slate-800">
+              <p className="mb-2 text-xs font-semibold text-slate-500 dark:text-slate-400">Recent searches</p>
+              <div className="flex flex-wrap gap-2">
+                {searchHistory.slice(0, 3).map((item, index) => (
+                  <button
+                    key={`${item.lookingFor}-${index}`}
+                    type="button"
+                    onClick={() => {
+                      setLookingFor(item.lookingFor);
+                      setProfile(item.profile);
+                      setSelectedCategories(item.categories);
+                    }}
+                    className="max-w-full truncate rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-600 transition hover:border-indigo-300 hover:text-indigo-700 dark:border-slate-700 dark:text-slate-300"
+                  >
+                    {item.lookingFor || item.profile}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="mt-5 flex flex-col-reverse gap-3 border-t border-slate-100 pt-5 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800">
+            <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
+              <span className="shrink-0 text-xs text-slate-400">Try</span>
               {EXAMPLES.map((ex) => (
                 <button
                   key={ex.label}
                   type="button"
                   onClick={() => applyExample(ex)}
-                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-indigo-500"
+                  className="shrink-0 rounded-full bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-indigo-50 hover:text-indigo-700 dark:bg-slate-800 dark:text-slate-300"
                 >
                   {ex.label}
                 </button>
               ))}
             </div>
-
-            <button
-              type="submit"
-              disabled={isSearching}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {isSearching ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Scanning live sources...
-                </>
-              ) : (
-                <>
-                  <Search className="h-4 w-4" />
-                  Find opportunities
-                </>
+            <div className="flex items-center gap-2">
+              {(lookingFor || profile || selectedCategories.length > 0) && (
+                <button type="button" onClick={clearSearch} className="icon-button" aria-label="Clear search">
+                  <RotateCcw className="h-4 w-4" />
+                </button>
               )}
-            </button>
+              <button type="submit" disabled={isSearching} className="search-button">
+                {isSearching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
+                {isSearching ? 'Scanning sources' : 'Find opportunities'}
+              </button>
+            </div>
           </div>
         </form>
 
-        {/* Error Banner */}
         {errorMessage && (
-          <div className="mt-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300">
-            {errorMessage}
+          <div className="mt-5 flex items-start justify-between rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
+            <span>{errorMessage}</span>
+            <button type="button" onClick={() => setErrorMessage(null)} aria-label="Dismiss error">
+              <X className="h-4 w-4" />
+            </button>
           </div>
         )}
 
-        {/* Live Progress Tracker */}
         {(isSearching || currentStep) && (
-          <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              {STEPS.map((s, idx) => {
-                const isDone = completedSteps.has(s.id);
-                const isActive = currentStep === s.id && isSearching;
+          <section className="mt-6 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6 dark:border-slate-800 dark:bg-slate-900">
+            <div className="grid grid-cols-5 gap-2">
+              {STEPS.map((step, idx) => {
+                const isDone = completedSteps.has(step.id);
+                const isActive = currentStep === step.id && isSearching;
                 return (
-                  <div key={s.id} className="flex items-center gap-2">
-                    {isDone ? (
-                      <CheckCircle2 className="h-5 w-5 text-emerald-500" />
-                    ) : isActive ? (
-                      <Loader2 className="h-5 w-5 animate-spin text-indigo-600" />
-                    ) : (
-                      <div className="h-5 w-5 rounded-full border-2 border-slate-300 dark:border-slate-700" />
-                    )}
-                    <span
-                      className={`text-sm font-medium ${
-                        isDone || isActive
-                          ? 'text-slate-900 dark:text-slate-100'
-                          : 'text-slate-400 dark:text-slate-500'
-                      }`}
-                    >
-                      {s.label}
-                    </span>
+                  <div key={step.id} className="relative flex flex-col items-center text-center">
                     {idx < STEPS.length - 1 && (
-                      <span className="hidden text-slate-300 sm:inline dark:text-slate-700">
-                        →
-                      </span>
+                      <span className={`absolute left-[calc(50%+16px)] top-4 h-0.5 w-[calc(100%-32px)] ${isDone ? 'bg-emerald-400' : 'bg-slate-200 dark:bg-slate-700'}`} />
                     )}
+                    <div className={`z-10 flex h-8 w-8 items-center justify-center rounded-full border-2 ${
+                      isDone
+                        ? 'border-emerald-500 bg-emerald-500 text-white'
+                        : isActive
+                          ? 'border-indigo-500 bg-white text-indigo-600 dark:bg-slate-900'
+                          : 'border-slate-200 bg-slate-50 text-slate-300 dark:border-slate-700 dark:bg-slate-800'
+                    }`}>
+                      {isDone ? <CheckCircle2 className="h-4 w-4" /> : isActive ? <Loader2 className="h-4 w-4 animate-spin" /> : <span className="text-xs">{idx + 1}</span>}
+                    </div>
+                    <span className={`mt-2 text-[10px] font-semibold sm:text-xs ${isDone || isActive ? 'text-slate-800 dark:text-slate-200' : 'text-slate-400'}`}>{step.label}</span>
                   </div>
                 );
               })}
             </div>
-
-            {/* Extracted Keywords */}
             {keywords.length > 0 && (
-              <div className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3 dark:border-slate-800">
-                <span className="mr-1 inline-flex items-center gap-1 text-xs font-medium text-slate-500">
-                  <Sparkles className="h-3.5 w-3.5 text-indigo-500" />
-                  AI understood:
-                </span>
-                {keywords.map((kw) => (
-                  <span
-                    key={kw}
-                    className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300"
-                  >
-                    {kw}
-                  </span>
+              <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4 dark:border-slate-800">
+                <Sparkles className="h-4 w-4 text-indigo-500" />
+                {keywords.map((keyword) => (
+                  <span key={keyword} className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300">{keyword}</span>
                 ))}
               </div>
             )}
-
-            {/* Reading Pages Pills */}
             {readingPages.length > 0 && (
-              <div className="mt-3 flex flex-wrap gap-1.5">
-                {readingPages.map((p) => (
-                  <span
-                    key={p.url}
-                    className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600 dark:bg-slate-800 dark:text-slate-400"
-                  >
-                    {p.label}
-                  </span>
-                ))}
-              </div>
+              <div className="mt-3 text-xs text-slate-400">Reading {readingPages.length} live page{readingPages.length === 1 ? '' : 's'}...</div>
             )}
-          </div>
+          </section>
         )}
 
-        {/* Filters & Results */}
         {hasSearched && !isSearching && (
-          <div className="mt-8">
-            <div className="mb-5 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-              <div className="flex flex-wrap items-center gap-2">
-                {(
-                  [
-                    'All',
-                    'Internship',
-                    'Hackathon',
-                    'Competition',
-                    'Scholarship',
-                    'Fellowship',
-                    'Open Source',
-                  ] as const
-                ).map((t) => (
+          <section className="mt-8">
+            {opportunities.length > 0 && (
+              <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <div className="result-stat"><span className="result-stat-icon bg-indigo-50 text-indigo-600 dark:bg-indigo-500/10 dark:text-indigo-300"><Trophy className="h-4 w-4" /></span><div><strong>{opportunities.length}</strong><span>Matches found</span></div></div>
+                <div className="result-stat"><span className="result-stat-icon bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-300"><Sparkles className="h-4 w-4" /></span><div><strong>{stats.highFit}</strong><span>Excellent fits</span></div></div>
+                <div className="result-stat"><span className="result-stat-icon bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-300"><Clock3 className="h-4 w-4" /></span><div><strong>{stats.closing}</strong><span>Closing in 7 days</span></div></div>
+                <div className="result-stat"><span className="result-stat-icon bg-pink-50 text-pink-600 dark:bg-pink-500/10 dark:text-pink-300"><Tag className="h-4 w-4" /></span><div><strong>{stats.paid}</strong><span>With rewards</span></div></div>
+              </div>
+            )}
+
+            <div className="mb-5 flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+              <div className="scrollbar-none flex items-center gap-2 overflow-x-auto pb-1">
+                {(['All', 'Internship', 'Hackathon', 'Competition', 'Scholarship', 'Fellowship', 'Open Source'] as const).map((type) => (
                   <button
-                    key={t}
-                    onClick={() => setFilterType(t)}
-                    className={`rounded-full px-3 py-1 text-xs font-medium transition ${
-                      filterType === t
-                        ? 'bg-indigo-600 text-white'
-                        : 'bg-white text-slate-600 shadow-sm hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-300'
-                    }`}
+                    key={type}
+                    type="button"
+                    onClick={() => setFilterType(type)}
+                    className={`filter-chip ${filterType === type ? 'filter-chip-active' : ''}`}
                   >
-                    {t}
+                    {type}
                   </button>
                 ))}
               </div>
-
-              <div className="flex items-center gap-3">
-                <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300">
-                  <input
-                    type="checkbox"
-                    checked={closingSoonOnly}
-                    onChange={(e) => setClosingSoonOnly(e.target.checked)}
-                    className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                  />
-                  Closing soon (≤7d)
-                </label>
-
-                <select
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as 'fit' | 'deadline')}
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                >
-                  <option value="fit">Sort: Best match</option>
-                  <option value="deadline">Sort: Nearest deadline</option>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative min-w-[180px] flex-1 sm:flex-none">
+                  <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search results" className="h-9 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-xs outline-none focus:border-indigo-400 dark:border-slate-700 dark:bg-slate-900" />
+                </div>
+                <button type="button" onClick={() => setClosingSoonOnly((value) => !value)} className={`filter-chip ${closingSoonOnly ? 'filter-chip-active' : ''}`}>
+                  <Clock3 className="h-3.5 w-3.5" /> Closing soon
+                </button>
+                <button type="button" onClick={() => setShowSavedOnly((value) => !value)} className={`filter-chip ${showSavedOnly ? 'filter-chip-active' : ''}`}>
+                  <Bookmark className="h-3.5 w-3.5" /> Saved
+                </button>
+                <select value={sortBy} onChange={(e) => setSortBy(e.target.value as 'fit' | 'deadline')} className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium outline-none dark:border-slate-700 dark:bg-slate-900">
+                  <option value="fit">Best match</option>
+                  <option value="deadline">Nearest deadline</option>
                 </select>
               </div>
             </div>
 
             {filteredOpportunities.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center dark:border-slate-700 dark:bg-slate-900">
-                <p className="text-base font-medium text-slate-700 dark:text-slate-300">
-                  No currently open opportunities matched your filters.
-                </p>
-                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                  Try broadening your keywords, selecting All categories, or turning off
-                  &ldquo;Closing soon&rdquo;.
+              <div className="rounded-3xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center dark:border-slate-700 dark:bg-slate-900">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-400 dark:bg-slate-800">
+                  {opportunities.length === 0 ? <Search className="h-5 w-5" /> : <Bookmark className="h-5 w-5" />}
+                </div>
+                <h3 className="mt-4 font-semibold">{opportunities.length === 0 ? 'No open matches found' : 'No results match these filters'}</h3>
+                <p className="mx-auto mt-1 max-w-md text-sm text-slate-500 dark:text-slate-400">
+                  {opportunities.length === 0 ? 'Try broadening your profile or selecting more opportunity types.' : 'Clear a filter or try another search term.'}
                 </p>
               </div>
             ) : (
-              <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-                {filteredOpportunities.map((opp, idx) => {
+              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {filteredOpportunities.map((opp, index) => {
                   const urgent = isWithin7Days(opp.deadline_iso);
-                  const scoreColor =
-                    opp.fit_score >= 8
-                      ? 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
-                      : opp.fit_score >= 5
-                      ? 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800'
-                      : 'bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700';
-
+                  const saved = savedKeys.includes(opportunityKey(opp));
                   return (
-                    <div
-                      key={`${opp.title}-${idx}`}
-                      className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
-                    >
-                      <div>
-                        <div className="mb-3 flex items-start justify-between gap-2">
-                          <span
-                            className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                              TYPE_BADGE_COLORS[opp.type] ||
-                              'bg-slate-100 text-slate-800'
-                            }`}
-                          >
-                            {opp.type}
-                          </span>
-                          <div
-                            title="Fit score"
-                            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-xs font-bold ${scoreColor}`}
-                          >
-                            {opp.fit_score}
-                          </div>
+                    <article key={`${opp.title}-${opp.link}-${index}`} className="opportunity-card group flex flex-col rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+                      <div className="mb-4 flex items-start justify-between gap-3">
+                        <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ring-1 ring-inset ${TYPE_STYLES[opp.type] || 'bg-slate-100 text-slate-700'}`}>{opp.type}</span>
+                        <div className="flex items-center gap-1">
+                          <button type="button" onClick={() => shareOpportunity(opp)} className="card-action" aria-label={`Share ${opp.title}`}><Share2 className="h-3.5 w-3.5" /></button>
+                          <button type="button" onClick={() => toggleSaved(opp)} className={`card-action ${saved ? 'card-action-active' : ''}`} aria-label={saved ? 'Remove bookmark' : 'Save opportunity'}>
+                            <Bookmark className={`h-3.5 w-3.5 ${saved ? 'fill-current' : ''}`} />
+                          </button>
                         </div>
-
-                        <h3 className="text-base font-semibold leading-snug text-slate-900 dark:text-slate-100">
-                          {opp.title}
-                        </h3>
-                        <p className="mt-0.5 text-sm font-medium text-slate-600 dark:text-slate-400">
-                          {opp.organization}
-                        </p>
-
-                        <div className="mt-3 space-y-1.5 text-xs text-slate-600 dark:text-slate-400">
-                          <div className="flex items-center gap-1.5">
-                            <MapPin className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                            <span>
-                              {opp.mode}
-                              {opp.location ? ` • ${opp.location}` : ''}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            <Clock
-                              className={`h-3.5 w-3.5 shrink-0 ${
-                                urgent ? 'text-red-500' : 'text-slate-400'
-                              }`}
-                            />
-                            {opp.deadline_iso ? (
-                              <span
-                                className={
-                                  urgent
-                                    ? 'font-semibold text-red-600 dark:text-red-400'
-                                    : ''
-                                }
-                              >
-                                {opp.deadline_text || opp.deadline_iso}
-                              </span>
-                            ) : (
-                              <span className="text-slate-400 dark:text-slate-500">
-                                Deadline not listed - check link
-                              </span>
-                            )}
-                          </div>
-                          {opp.stipend_or_prize && (
-                            <div className="flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400">
-                              <Tag className="h-3.5 w-3.5 shrink-0" />
-                              <span>{opp.stipend_or_prize}</span>
-                            </div>
-                          )}
-                        </div>
-
-                        {opp.eligibility && (
-                          <p className="mt-2.5 text-xs text-slate-500 dark:text-slate-400">
-                            <span className="font-medium">Eligibility:</span>{' '}
-                            {opp.eligibility}
-                          </p>
-                        )}
-
-                        <p className="mt-2.5 text-xs italic text-indigo-700 dark:text-indigo-300">
-                          &ldquo;{opp.why_it_fits}&rdquo;
-                        </p>
-
-                        {opp.keyword_matches.length > 0 && (
-                          <div className="mt-3 flex flex-wrap gap-1">
-                            {opp.keyword_matches.slice(0, 4).map((kw) => (
-                              <span
-                                key={kw}
-                                className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-400"
-                              >
-                                {kw}
-                              </span>
-                            ))}
-                          </div>
-                        )}
                       </div>
 
-                      <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 dark:border-slate-800">
-                        <span className="text-[11px] text-slate-400">
-                          via {opp.source_name}
-                        </span>
-                        <a
-                          href={opp.link}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-900/60"
-                        >
-                          Apply / View
-                          <ExternalLink className="h-3 w-3" />
+                      <h3 className="text-lg font-bold leading-snug tracking-tight">{opp.title}</h3>
+                      <p className="mt-1 flex items-center gap-1.5 text-sm font-medium text-slate-500 dark:text-slate-400"><span className="truncate">{opp.organization}</span></p>
+
+                      <div className="mt-4 space-y-2 text-xs text-slate-600 dark:text-slate-400">
+                        <p className="flex items-center gap-2"><MapPin className="h-3.5 w-3.5 text-slate-400" /><span>{opp.mode}{opp.location ? ` - ${opp.location}` : ''}</span></p>
+                        <p className={`flex items-center gap-2 ${urgent ? 'font-semibold text-red-600 dark:text-red-400' : ''}`}>
+                          <CalendarDays className={`h-3.5 w-3.5 ${urgent ? 'text-red-500' : 'text-slate-400'}`} />
+                          {opp.deadline_iso ? opp.deadline_text || opp.deadline_iso : 'Deadline not listed'}
+                          {urgent && <span className="rounded-full bg-red-50 px-1.5 py-0.5 text-[10px] dark:bg-red-500/10">Soon</span>}
+                        </p>
+                        {opp.stipend_or_prize && <p className="flex items-center gap-2 font-semibold text-emerald-700 dark:text-emerald-400"><Tag className="h-3.5 w-3.5" /><span>{opp.stipend_or_prize}</span></p>}
+                      </div>
+
+                      {opp.why_it_fits && <p className="mt-4 rounded-xl bg-indigo-50/70 px-3 py-2.5 text-xs leading-5 text-indigo-800 dark:bg-indigo-500/10 dark:text-indigo-300">{opp.why_it_fits}</p>}
+
+                      {opp.keyword_matches.length > 0 && (
+                        <div className="mt-3 flex flex-wrap gap-1.5">
+                          {opp.keyword_matches.slice(0, 4).map((keyword) => (
+                            <span key={keyword} className="rounded-md bg-slate-100 px-2 py-1 text-[10px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">{keyword}</span>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="mt-auto flex items-end justify-between gap-3 pt-5">
+                        <div>
+                          <p className="text-[10px] uppercase tracking-wider text-slate-400">Match</p>
+                          <p className="mt-0.5 text-sm font-bold text-slate-800 dark:text-slate-200">{opp.fit_score}/10</p>
+                        </div>
+                        <a href={opp.link} target="_blank" rel="noopener noreferrer" className="apply-button">
+                          View opportunity <ExternalLink className="h-3.5 w-3.5" />
                         </a>
                       </div>
-                    </div>
+                    </article>
                   );
                 })}
               </div>
             )}
-          </div>
+          </section>
         )}
 
-        {/* Collapsible Sources Panel */}
-        <div className="mt-10 rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <button
-            type="button"
-            onClick={() => setSourcesOpen((o) => !o)}
-            className="flex w-full items-center justify-between px-5 py-4 text-left text-sm font-semibold"
-          >
-            <span>Trusted Sources ({sources.length})</span>
-            {sourcesOpen ? (
-              <ChevronUp className="h-4 w-4 text-slate-400" />
-            ) : (
-              <ChevronDown className="h-4 w-4 text-slate-400" />
-            )}
+        <section className="mt-10 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+          <button type="button" onClick={() => setSourcesOpen((open) => !open)} className="flex w-full items-center justify-between px-5 py-4 text-left">
+            <div>
+              <p className="text-sm font-bold">Trusted sources</p>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{sources.length} live directories monitored</p>
+            </div>
+            {sourcesOpen ? <ChevronUp className="h-4 w-4 text-slate-400" /> : <ChevronDown className="h-4 w-4 text-slate-400" />}
           </button>
-
           {sourcesOpen && (
-            <div className="grid gap-2 border-t border-slate-100 p-5 sm:grid-cols-2 lg:grid-cols-4 dark:border-slate-800">
-              {sources.map((src) => {
-                const dotColor =
-                  src.status === 'ok'
-                    ? 'bg-emerald-500'
-                    : src.status === 'thin'
-                    ? 'bg-amber-500'
-                    : src.status === 'failed'
-                    ? 'bg-red-500'
-                    : 'bg-slate-300 dark:bg-slate-600';
-
-                return (
-                  <div
-                    key={src.name}
-                    className="flex items-center justify-between rounded-lg border border-slate-100 px-3 py-2 text-xs dark:border-slate-800"
-                  >
-                    <div className="flex items-center gap-2 truncate">
-                      <span className={`h-2 w-2 shrink-0 rounded-full ${dotColor}`} />
-                      <span className="truncate font-medium">{src.name}</span>
-                    </div>
-                    <span className="ml-2 shrink-0 text-slate-400">
-                      {src.opportunitiesCount}
-                    </span>
-                  </div>
-                );
-              })}
+            <div className="grid gap-2 border-t border-slate-100 p-4 sm:grid-cols-2 lg:grid-cols-4 dark:border-slate-800">
+              {sources.map((src) => (
+                <a key={src.name} href={src.url} target="_blank" rel="noopener noreferrer" className="flex items-center justify-between rounded-xl border border-slate-100 px-3 py-2.5 text-xs transition hover:border-indigo-200 hover:bg-indigo-50/40 dark:border-slate-800 dark:hover:border-indigo-500/30">
+                  <span className="flex items-center gap-2 truncate"><span className={`h-2 w-2 shrink-0 rounded-full ${src.status === 'ok' ? 'bg-emerald-500' : src.status === 'thin' ? 'bg-amber-500' : src.status === 'failed' ? 'bg-red-500' : 'bg-slate-300 dark:bg-slate-600'}`} /><span className="truncate font-medium">{src.name}</span></span>
+                  <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-slate-500 dark:bg-slate-800 dark:text-slate-400">{src.opportunitiesCount}</span>
+                </a>
+              ))}
             </div>
           )}
-        </div>
-      </div>
+        </section>
+      </main>
     </div>
   );
 }
