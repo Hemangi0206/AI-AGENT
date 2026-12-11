@@ -9,7 +9,6 @@ import {
   ChevronUp,
   Clock3,
   ExternalLink,
-  Heart,
   Loader2,
   MapPin,
   Moon,
@@ -116,24 +115,29 @@ export default function HomePage() {
   const [closingSoonOnly, setClosingSoonOnly] = useState(false);
   const [sortBy, setSortBy] = useState<'fit' | 'deadline'>('fit');
   const [query, setQuery] = useState('');
-  const [savedKeys, setSavedKeys] = useState<string[]>([]);
-  const [showSavedOnly, setShowSavedOnly] = useState(false);
-  const [darkMode, setDarkMode] = useState(false);
-  const [searchHistory, setSearchHistory] = useState<SearchHistoryItem[]>([]);
-
-  useEffect(() => {
+  const [savedKeys, setSavedKeys] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return [];
     try {
-      setSavedKeys(JSON.parse(localStorage.getItem('radar-saved') || '[]'));
-      setSearchHistory(JSON.parse(localStorage.getItem('radar-history') || '[]'));
-      const storedTheme = localStorage.getItem('radar-theme');
-      const shouldDark =
-        storedTheme === 'dark' ||
-        (!storedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches);
-      setDarkMode(shouldDark);
+      return JSON.parse(localStorage.getItem('radar-saved') || '[]');
     } catch {
-      // Storage is optional and may be blocked by browser privacy settings.
+      return [];
     }
-  }, []);
+  });
+  const [showSavedOnly, setShowSavedOnly] = useState(false);
+  const [darkMode, setDarkMode] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    const storedTheme = localStorage.getItem('radar-theme');
+    return storedTheme === 'dark' ||
+      (!storedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  });
+  const [searchHistory, setSearchHistory] = useState<SearchHistoryItem[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      return JSON.parse(localStorage.getItem('radar-history') || '[]');
+    } catch {
+      return [];
+    }
+  });
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
